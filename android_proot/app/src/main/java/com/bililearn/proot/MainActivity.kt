@@ -190,6 +190,16 @@ class MainActivity : AppCompatActivity() {
         // chrome://inspect 即可看到 127.0.0.1:18083
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 
+        // 必须在创建 WebView 之前打开 cookie 接受开关。
+        // 老版本 WebView 在 WebView 构造之后再改 CookieManager 的全局开关
+        // 不一定会作用于已存在的实例，表现就是 Set-Cookie 被丢弃、session 丢。
+        android.webkit.CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            if (BuildConfig.DEBUG) {
+                android.util.Log.i("BiliLearnProot", "cookie accept=${acceptCookie()}")
+            }
+        }
+
         val wv = WebView(this).apply {
             settings.apply {
                 javaScriptEnabled = true
@@ -218,9 +228,32 @@ class MainActivity : AppCompatActivity() {
                         detailText.text = "页面加载失败：${error?.description ?: ""}\n下拉或点重试"
                     }
                 }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    // cookie 默认只驻留内存，进程被强杀（force-stop / 系统回收）就丢，
+                    // 表现为「确认过免责声明，下次启动又让你确认」。每次页面加载完
+                    // 落一次盘，最坏情况也只丢最后一次操作。
+                    runCatching { android.webkit.CookieManager.getInstance().flush() }
+                }
             }
             webChromeClient = WebChromeClient()
-            loadUrl("http://127.0.0.1:$port/")
+            // 用 localhost 而不是 127.0.0.1：Chrome 把 localhost 当 secure context，
+            // cookie 的 SameSite 处理更正常。实测老 WebView 走 IP 会丢 session cookie，
+            // 导致「点完免责声明确认又跳回去」。
+            loadUrl("http://localhost:$port/")
+        }
+
+        // 面板靠 Flask session cookie 维持「已读免责声明 / 已登录」状态。
+        // WebView 默认未必接受 cookie，且老版本对 localhost 判定保守，
+        // 不显式打开就会出现「点完确认又跳回免责声明」。
+        android.webkit.CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(wv, true)
+            if (BuildConfig.DEBUG) {
+                android.util.Log.i("BiliLearnProot",
+                    "cookie: accept=${acceptCookie()} url=http://localhost:$port/")
+            }
         }
         webView = wv
         root.removeAllViews()
@@ -234,6 +267,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // cookie 默认只在内存里，进程被杀就丢。必须先 flush 再销毁 WebView，
+        // 否则「确认过免责声明」的状态下次启动就没了。
+        runCatching { android.webkit.CookieManager.getInstance().flush() }
         webView?.let { (it.parent as? FrameLayout)?.removeView(it); it.destroy() }
         webView = null
         super.onDestroy()
