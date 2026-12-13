@@ -70,8 +70,10 @@ class PyService : Service() {
 
     private fun boot() {
         try {
-            state.value = BootState.Installing("检查系统镜像")
-            Proot.installIfNeeded(this) { msg -> state.value = BootState.Installing(msg) }
+            state.value = BootState.Installing("检查系统镜像", -1)
+            Proot.installIfNeeded(this) { msg, pct ->
+                state.value = BootState.Installing(msg, pct)
+            }
 
             state.value = BootState.Starting("启动本地服务…")
             startProcess()
@@ -207,7 +209,8 @@ class PyService : Service() {
 
 sealed interface BootState {
     data object Idle : BootState
-    data class Installing(val msg: String) : BootState
+    /** pct = 0..100，-1 表示不定进度 */
+    data class Installing(val msg: String, val pct: Int = -1) : BootState
     data class Starting(val msg: String) : BootState
     data class Waiting(val msg: String) : BootState
     data class Running(val port: Int) : BootState

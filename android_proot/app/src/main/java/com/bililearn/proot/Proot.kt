@@ -51,38 +51,65 @@ object Proot {
 
     /**
      * 首次启动解压 rootfs。纯文件 IO，不涉及 exec，数据目录完全可以用。
+     *
+     * @param onProgress (描述文字, 百分比 0..100 或 -1 表示不定进度)
      */
-    fun installIfNeeded(ctx: Context, onProgress: (String) -> Unit) {
+    fun installIfNeeded(ctx: Context, onProgress: (String, Int) -> Unit) {
         if (isInstalled(ctx)) return
         val target = rootfs(ctx)
-        onProgress("清理旧环境…")
+        onProgress("清理旧环境…", -1)
         target.deleteRecursively()
         target.mkdirs()
 
-        val asset = ROOTFS_ASSET
-        onProgress("解压系统镜像…")
-        ctx.assets.open(asset, android.content.res.AssetManager.ACCESS_STREAMING).use { raw ->
-            java.util.zip.GZIPInputStream(raw.buffered(), 128 * 1024).use { gz ->
-                TarExtractor.extract(gz, target) { n ->
-                    onProgress("解压中… 已处理 $n 个文件")
+        // 用压缩包总字节做分母。gzip 是流式的，读了多少字节基本等于解了多少。
+        val totalBytes = runCatching {
+            ctx.assets.openFd(ROOTFS_ASSET).use { it.length }
+        }.getOrDefault(0L)
+
+        onProgress("解压系统镜像…", 0)
+        var lastPct = -1
+        var lastBytes = 0L
+
+        ctx.assets.open(ROOTFS_ASSET, android.content.res.AssetManager.ACCESS_STREAMING).use { raw ->
+            val counting = object : java.io.InputStream() {
+                var read = 0L
+                override fun read(): Int = raw.read().also { if (it >= 0) read++ }
+                override fun read(b: ByteArray, off: Int, len: Int): Int =
+                    raw.read(b, off, len).also { if (it > 0) read += it }
+                override fun close() = raw.close()
+            }
+            java.util.zip.GZIPInputStream(counting.buffered(128 * 1024), 128 * 1024).use { gz ->
+                TarExtractor.extract(gz, target) { _, entries ->
+                    // 压缩流的读取进度就是这个 counting 流的读取量
+                    val done = counting.read
+                    if (totalBytes > 0) {
+                        val pct = ((done * 100) / totalBytes).toInt().coerceIn(0, 100)
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            lastBytes = done
+                            onProgress("解压系统镜像 $pct%（$entries 个文件）", pct)
+                        }
+                    } else if (entries % 200 == 0) {
+                        onProgress("解压中… $entries 个文件", -1)
+                    }
                 }
             }
         }
         File(target, STAMP).writeText(System.currentTimeMillis().toString())
-        onProgress("镜像就绪")
+        onProgress("系统镜像就绪", 100)
 
         // 源码放进 rootfs 里，避免 proot bind 外部目录带来的路径歧义
         val appDir = File(target, APP_IN_ROOTFS.trimStart('/'))
-        onProgress("解压应用代码…")
+        onProgress("解压应用代码…", -1)
         appDir.mkdirs()
         ctx.assets.open("bililearn-src.bin", android.content.res.AssetManager.ACCESS_STREAMING).use { raw ->
-            java.util.zip.GZIPInputStream(raw.buffered(), 128 * 1024).use { gz ->
-                TarExtractor.extract(gz, appDir) { n ->
-                    onProgress("解压应用代码… $n")
+            java.util.zip.GZIPInputStream(raw.buffered(128 * 1024), 128 * 1024).use { gz ->
+                TarExtractor.extract(gz, appDir) { _, n ->
+                    if (n % 100 == 0) onProgress("解压应用代码… $n", -1)
                 }
             }
         }
-        onProgress("全部就绪")
+        onProgress("全部就绪", -1)
     }
 
     /**

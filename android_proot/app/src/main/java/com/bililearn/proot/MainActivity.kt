@@ -161,13 +161,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             PyService.state.collect { st ->
                 when (st) {
-                    is BootState.Idle -> setStatus("准备中…", null, true)
-                    is BootState.Installing -> setStatus("首次启动：安装系统镜像", st.msg, true)
-                    is BootState.Starting -> setStatus("启动本地服务", st.msg, true)
-                    is BootState.Waiting -> setStatus("等待服务响应", st.msg, true)
+                    is BootState.Idle -> setStatus("准备中…", null, true, -1)
+                    is BootState.Installing ->
+                        setStatus("首次启动：安装系统镜像", st.msg, true, st.pct)
+                    is BootState.Starting -> setStatus("启动本地服务", st.msg, true, -1)
+                    is BootState.Waiting -> setStatus("等待服务响应", st.msg, true, -1)
                     is BootState.Running -> showPanel(st.port)
                     is BootState.Failed -> {
-                        setStatus("启动失败", st.reason, false)
+                        setStatus("启动失败", st.reason, false, -1)
                         retry.visibility = View.VISIBLE
                     }
                 }
@@ -175,17 +176,104 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setStatus(title: String, detail: String?, busy: Boolean) {
+    private fun setStatus(title: String, detail: String?, busy: Boolean, pct: Int = -1) {
         if (webView != null) return
         statusText.text = title
         detailText.text = detail ?: ""
         progress.visibility = if (busy) View.VISIBLE else View.GONE
+        // 有确定百分比就切成 determinate，用户能看出还要等多久
+        if (pct >= 0) {
+            progress.isIndeterminate = false
+            progress.max = 100
+            progress.progress = pct
+        } else {
+            progress.isIndeterminate = true
+        }
         if (retry.visibility != View.GONE && busy) retry.visibility = View.GONE
+    }
+
+    /**
+     * WebView 太老时的替代路径：把面板交给系统浏览器打开。
+     *
+     * 为什么这样能行：Flask 只绑 127.0.0.1，同设备的任何浏览器访问
+     * http://localhost:<port> 都是通的，而且 cookie 归那个浏览器自己管，
+     * 不再受这版老 WebView 的缺陷影响。
+     */
+    private fun showBrowserFallback(port: Int, info: WebViewProbe.Info) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 120, 48, 48)
+            setBackgroundColor(0xFF101014.toInt())
+        }
+        val title = TextView(this).apply {
+            textSize = 20f
+            setTextColor(0xFFEDEDF2.toInt())
+            text = "系统 WebView 版本过低"
+        }
+        val detail = TextView(this).apply {
+            textSize = 14f
+            setTextColor(0xFF9A9AA8.toInt())
+            setPadding(0, 24, 0, 0)
+            text = buildString {
+                append("当前：")
+                append(info.packageName ?: "未知")
+                append(" ")
+                append(info.versionName ?: "未知")
+                append("\n需要 ≥ ${WebViewProbe.MIN_MAJOR}\n\n")
+                append("这版内核存不住登录态，面板会卡在免责声明反复确认。")
+                append("可以改用其他浏览器打开本机面板：")
+            }
+        }
+        val url = "http://localhost:$port/"
+
+        val open = Button(this).apply {
+            text = "用默认浏览器打开面板"
+            setOnClickListener {
+                runCatching {
+                    startActivity(android.content.Intent(
+                        android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                }
+            }
+        }
+        val firefox = Button(this).apply {
+            text = "下载 Firefox"
+            setOnClickListener {
+                runCatching {
+                    startActivity(android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://www.mozilla.org/firefox/browsers/mobile/android/")))
+                }
+            }
+        }
+        val hint = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFF9A9AA8.toInt())
+            setPadding(0, 32, 0, 0)
+            text = "面板地址：$url\n装好浏览器后，把地址粘进去即可。"
+        }
+
+        box.addView(title)
+        box.addView(detail)
+        box.addView(open)
+        box.addView(firefox)
+        box.addView(hint)
+        root.removeAllViews()
+        root.addView(box)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun showPanel(port: Int) {
         if (webView != null) return
+
+        // 老 WebView 的 cookie 存不住，进去就是免责声明死循环，不如在这拦下
+        val wvInfo = WebViewProbe.detect(this)
+        android.util.Log.i("BiliLearnProot",
+            "webview: ${wvInfo.packageName} v${wvInfo.versionName} usable=${wvInfo.usable}")
+        if (!wvInfo.usable) {
+            showBrowserFallback(port, wvInfo)
+            return
+        }
+
         // debug 包里打开 WebView 远程调试，方便排查前端问题：
         // chrome://inspect 即可看到 127.0.0.1:18083
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
@@ -203,10 +291,13 @@ class MainActivity : AppCompatActivity() {
         val wv = WebView(this).apply {
             settings.apply {
                 javaScriptEnabled = true
-                domStorageEnabled = true
+                // 存储三件套：面板用它记主题/语言，Flask session 靠 cookie
+                domStorageEnabled = true            // localStorage / sessionStorage
+                databaseEnabled = true              // WebSQL（老内核会用到）
+                cacheMode = WebSettings.LOAD_DEFAULT
+
                 loadWithOverviewMode = false
                 useWideViewPort = false
-                // 面板是响应式布局，按设备宽度渲染即可，不要桌面级视口
                 setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
@@ -215,7 +306,6 @@ class MainActivity : AppCompatActivity() {
                 allowFileAccess = false
                 allowContentAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = WebSettings.LOAD_DEFAULT
             }
             setBackgroundColor(0xFF101014.toInt())
             webViewClient = object : WebViewClient() {

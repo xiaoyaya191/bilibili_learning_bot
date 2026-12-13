@@ -17,11 +17,17 @@ object TarExtractor {
     /**
      * @param input 已解压好的 tar 流（调用方负责 gzip 层）
      * @param target 目标目录
-     * @param onProgress 每处理若干条目回调一次
+     * @param onProgress 每处理一个条目回调一次：(已解出的字节数, 条目数)
      */
-    fun extract(input: InputStream, target: File, onProgress: (Int) -> Unit = {}) {
+    fun extract(
+        input: InputStream,
+        target: File,
+        onProgress: (bytes: Long, entries: Int) -> Unit = { _, _ -> }
+    ) {
         val header = ByteArray(BLOCK)
         var count = 0
+        // 累计写入的字节数，用来算百分比（tar 总大小 ≈ 数据块总和）
+        var written = 0L
         val pendingLinks = mutableListOf<Pair<File, String>>()
         // GNU tar 对超长路径会先写一条 'L' 条目，真正的路径在它的数据块里
         var gnuLongName: String? = null
@@ -98,8 +104,11 @@ object TarExtractor {
                 else -> skipBytes(input, padded(size))
             }
             skipBytes(input, padding(size))
+            written += padded(size)
 
-            if (++count % 500 == 0) onProgress(count)
+            count++
+            // 每个条目都回调，让上层能按字节算百分比
+            if (count % 8 == 0 || size > 256 * 1024) onProgress(written, count)
         }
 
         // 链接延迟到所有实体创建完之后再建，避免目标还不存在。
@@ -109,7 +118,7 @@ object TarExtractor {
         // toybox 的 ln 从 Android 6 起就存在，跨版本可靠。
         // 为了减少进程创建开销，把链接清单写进一个脚本，一次 shell 跑完。
         createSymlinks(pendingLinks, target)
-        onProgress(count)
+        onProgress(written, count)
     }
 
     /**
