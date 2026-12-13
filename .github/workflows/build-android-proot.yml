@@ -1,0 +1,96 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android_proot/**'
+
+jobs:
+  rootfs:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap qemu-user-static binfmt-support zip patchelf
+
+      - name: Register qemu binfmt
+        run: |
+          sudo update-binfmts --enable qemu-aarch64 || true
+          ls /proc/sys/fs/binfmt_misc/ || true
+
+      - name: Build arm64 rootfs
+        run: bash android_proot/tools/build-rootfs.sh arm64
+
+      - name: Pack source (with ES5 transpile)
+        run: |
+          npm --prefix babel ci || npm --prefix babel i -D @babel/core @babel/cli @babel/preset-env
+          bash android_proot/tools/stage-src.sh
+          node babel/es5-shim.js .srcstage .srcstage
+          bash android_proot/tools/pack-src.sh
+
+      - name: Fetch and patch proot binaries
+        run: |
+          bash android_proot/tools/fetch-proot.sh
+          bash android_proot/tools/patch-proot.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-arm64
+          path: rootfs/rootfs-arm64.tar.gz
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: src
+          path: rootfs/bililearn-src.tar.gz
+          retention-days: 7
+
+  apk:
+    needs: rootfs
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rootfs-arm64
+          path: rootfs
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: src
+          path: rootfs
+
+      - name: Fetch and patch proot binaries
+        run: |
+          bash android_proot/tools/fetch-proot.sh
+          bash android_proot/tools/patch-proot.sh
+
+      - name: Place assets and jniLibs
+        run: bash android_proot/tools/place-assets.sh "$PWD" "$PWD/android_proot"
+
+      - name: Build APK
+        working-directory: android_proot
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleArm64Debug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: android_proot/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
