@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BiliLearn</string>
+    <string name="notif_channel_name">BiliLearn 运行状态</string>
+    <string name="notif_title">BiliLearn 正在运行</string>
+    <string name="notif_text">本地服务运行中，点按返回应用</string>
+    <string name="notif_stop">停止</string>
+</resources>

@@ -1,0 +1,26 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+captures/
+.externalNativeBuild
+.cxx
+
+# 签名材料，绝不进仓库
+keystore/
+*.jks
+*.keystore
+
+# 构建产物（rootfs 300MB+，由 CI 或本地脚本生成）
+app/src/arm64/assets/rootfs.bin
+app/src/x64/assets/rootfs.bin
+app/src/main/assets-common/bililearn-src.bin
+app/src/main/jniLibs/arm64-v8a/*.so
+app/src/main/jniLibs/x86_64/*.so
+# 保留目录占位，避免 clone 后目录不存在
+!app/src/main/jniLibs/arm64-v8a/.gitkeep
+!app/src/main/jniLibs/x86_64/.gitkeep
+!app/src/arm64/assets/.gitkeep
+!app/src/x64/assets/.gitkeep
+!app/src/main/assets-common/.gitkeep
