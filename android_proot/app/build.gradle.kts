@@ -14,6 +14,15 @@ android {
         versionCode = 1
         versionName = "3.1.7-proot.1"
 
+        // 源码包版本戳。pack-src.sh 打包时会写一个同名 .sha256 文件，
+        // 构建时读进来塞进 BuildConfig，应用启动时据此判断要不要重解源码。
+        // 这样只改 Python 代码的更新就不用重解 300MB 的 rootfs。
+        val srcHashFile = file("src/main/assets-common/bililearn-src.sha256")
+        val srcHash = if (srcHashFile.exists()) {
+            srcHashFile.readText().trim().take(16).ifEmpty { "none" }
+        } else "none"
+        buildConfigField("String", "SRC_VERSION", "\"$srcHash\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

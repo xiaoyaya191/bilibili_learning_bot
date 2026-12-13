@@ -76,6 +76,8 @@ class PyService : Service() {
             }
 
             state.value = BootState.Starting("启动本地服务…")
+            // 先用手机当前网络的 DNS 覆盖 rootfs 里的，否则 B 站接口全解析失败
+            DnsSync.apply(this)
             startProcess()
 
             state.value = BootState.Waiting("等待服务响应…")

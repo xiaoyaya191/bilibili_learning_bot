@@ -16,6 +16,7 @@ keystore/
 app/src/arm64/assets/rootfs.bin
 app/src/x64/assets/rootfs.bin
 app/src/main/assets-common/bililearn-src.bin
+app/src/main/assets-common/bililearn-src.sha256
 app/src/main/jniLibs/arm64-v8a/*.so
 app/src/main/jniLibs/x86_64/*.so
 # 保留目录占位，避免 clone 后目录不存在

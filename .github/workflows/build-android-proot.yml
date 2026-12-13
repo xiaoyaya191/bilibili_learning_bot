@@ -33,6 +33,11 @@ jobs:
           node babel/es5-shim.js .srcstage .srcstage
           bash android_proot/tools/pack-src.sh
 
+      - name: Fetch and patch proot binaries
+        run: |
+          bash android_proot/tools/fetch-proot.sh
+          bash android_proot/tools/patch-proot.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: rootfs-arm64
@@ -76,17 +81,13 @@ jobs:
           bash android_proot/tools/patch-proot.sh
 
       - name: Place assets and jniLibs
-        run: |
-          cp rootfs/rootfs-arm64.tar.gz android_proot/app/src/main/assets/rootfs-arm64.bin
-          cp rootfs/bililearn-src.tar.gz android_proot/app/src/main/assets/bililearn-src.bin
-          cp proot/out_aarch64/*.so android_proot/app/src/main/jniLibs/arm64-v8a/
-          cp proot/out_x86_64/*.so  android_proot/app/src/main/jniLibs/x86_64/
+        run: bash android_proot/tools/place-assets.sh "$PWD" "$PWD/android_proot"
 
       - name: Build APK
         working-directory: android_proot
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleArm64Debug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:

@@ -124,20 +124,20 @@ object TarExtractor {
     /**
      * 用 toybox 的 ln 批量建软链接。
      *
-     * tar 里的链接目标可能是：
-     *  - 绝对路径（/usr/bin/foo）：代表 rootfs 根下的路径，要换算成本机绝对路径
-     *  - 相对路径（../lib/x.so）：原样保留，内核按链接所在目录解析
+     * tar 里的链接目标有两种，都必须**原样保留**：
+     *  - 绝对路径（/etc/ssl/certs）：这是相对 rootfs 根的路径。proot 运行时会把
+     *    guest 的 "/" 映射到 rootfs，所以链接文字必须还是 "/etc/ssl/certs"。
+     *    早期版本把它换算成了本机绝对路径（/data/user/0/<pkg>/files/rootfs/etc/...），
+     *    结果 guest 里 openssl 找不到证书，报 CERTIFICATE_VERIFY_FAILED。
+     *  - 相对路径（../lib/x.so）：内核按链接所在目录解析，原样保留。
      */
     private fun createSymlinks(links: List<Pair<File, String>>, rootfs: File) {
         if (links.isEmpty()) return
         val script = StringBuilder()
-        script.append("set -e\n")
+        script.append("set +e\n")
         links.forEach { (link, tgt) ->
-            val realTarget = if (tgt.startsWith("/")) {
-                File(rootfs, tgt.trimStart('/')).absolutePath
-            } else tgt
             val p = link.absolutePath.replace("'", "'\\''")
-            val t = realTarget.replace("'", "'\\''")
+            val t = tgt.replace("'", "'\\''")
             script.append("mkdir -p '").append(link.parentFile?.absolutePath?.replace("'", "'\\''"))
                 .append("'\n")
             script.append("rm -f '").append(p).append("'\n")

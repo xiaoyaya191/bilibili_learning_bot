@@ -62,7 +62,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-sudo cp /etc/resolv.conf "$RFS/etc/resolv.conf"
+# 构建阶段需要 DNS 才能 apt/pip。但绝对不能把构建机的 resolv.conf 带进镜像：
+# WSL 里是 10.255.255.254 这种虚拟网关地址，到了手机上根本不解析。
+# 这里只在构建时临时写入，打包前会删掉，运行时由 app 用系统 DNS 覆盖。
+sudo sh -c "printf 'nameserver 223.5.5.5\nnameserver 223.6.6.6\n' > '$RFS/etc/resolv.conf'"
 
 say "apt install python3 pip ffmpeg"
 sudo chroot "$RFS" /bin/bash -lc '
@@ -100,6 +103,8 @@ rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /usr/share/doc/* /usr/share/man/* 
 python3 -m compileall -q /usr/lib/python3* >/dev/null 2>&1 || true
 ' >/dev/null 2>&1 || true
 sudo rm -f "$RFS/usr/bin/qemu-aarch64-static"
+# 构建期用的公共 DNS 不能带进镜像，运行时由 app 按设备实际网络重写
+sudo sh -c "printf '# rewritten at launch by BiliLearn\nnameserver 223.5.5.5\nnameserver 223.6.6.6\n' > '$RFS/etc/resolv.conf'"
 
 cleanup
 trap - EXIT

@@ -12,5 +12,9 @@ mkdir -p "$(dirname "$OUT")"
 
 cd "$STAGE"
 tar -czf "$OUT" .
+# 记录摘要，构建时会被塞进 BuildConfig.SRC_VERSION，
+# 应用靠它决定升级后要不要重解源码
+sha256sum "$OUT" | cut -d' ' -f1 > "$OUT.sha256"
 ls -lh "$OUT"
+echo "sha256: $(cat "$OUT.sha256")"
 echo "SRC-PACK-DONE"

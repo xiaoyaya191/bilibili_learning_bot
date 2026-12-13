@@ -24,6 +24,8 @@ object Proot {
 
     private const val ROOTFS = "rootfs"
     private const val STAMP = ".installed"
+    /** 源码版本戳。升级 APK 后靠它判断要不要重解源码（rootfs 不动）。 */
+    private const val SRC_STAMP = ".src-version"
     private const val DATA = "data"
     private const val TMP = "proot-tmp"
 
@@ -55,7 +57,11 @@ object Proot {
      * @param onProgress (描述文字, 百分比 0..100 或 -1 表示不定进度)
      */
     fun installIfNeeded(ctx: Context, onProgress: (String, Int) -> Unit) {
-        if (isInstalled(ctx)) return
+        if (isInstalled(ctx)) {
+            // rootfs 已经在，但 APK 升级后源码可能是新的，单独处理
+            syncSourceIfNeeded(ctx, onProgress)
+            return
+        }
         val target = rootfs(ctx)
         onProgress("清理旧环境…", -1)
         target.deleteRecursively()
@@ -99,8 +105,16 @@ object Proot {
         onProgress("系统镜像就绪", 100)
 
         // 源码放进 rootfs 里，避免 proot bind 外部目录带来的路径歧义
-        val appDir = File(target, APP_IN_ROOTFS.trimStart('/'))
+        extractSource(ctx, onProgress)
+        onProgress("全部就绪", -1)
+    }
+
+    /** 把 assets 里的 Python 源码解到 rootfs/opt/bililearn，并写下版本戳。 */
+    private fun extractSource(ctx: Context, onProgress: (String, Int) -> Unit) {
+        val appDir = File(rootfs(ctx), APP_IN_ROOTFS.trimStart('/'))
         onProgress("解压应用代码…", -1)
+        // 先清空旧代码，避免升级后遗留已删除的模块
+        appDir.deleteRecursively()
         appDir.mkdirs()
         ctx.assets.open("bililearn-src.bin", android.content.res.AssetManager.ACCESS_STREAMING).use { raw ->
             java.util.zip.GZIPInputStream(raw.buffered(128 * 1024), 128 * 1024).use { gz ->
@@ -109,7 +123,25 @@ object Proot {
                 }
             }
         }
-        onProgress("全部就绪", -1)
+        File(rootfs(ctx), SRC_STAMP).writeText(sourceVersion(ctx))
+    }
+
+    /**
+     * 这个 APK 里带的源码版本，来自构建时算的源码包摘要（BuildConfig.SRC_VERSION）。
+     */
+    private fun sourceVersion(ctx: Context): String = BuildConfig.SRC_VERSION
+
+    /**
+     * APK 升级后，rootfs 不必重装，但源码要跟着换。
+     * 只改 Python 代码的更新，走的就是这条路径：几秒钟，不动 300MB 的镜像。
+     */
+    private fun syncSourceIfNeeded(ctx: Context, onProgress: (String, Int) -> Unit) {
+        val stamp = File(rootfs(ctx), SRC_STAMP)
+        if (stamp.exists() && runCatching { stamp.readText() }.getOrNull() == sourceVersion(ctx)) {
+            return
+        }
+        extractSource(ctx, onProgress)
+        onProgress("应用代码已更新", -1)
     }
 
     /**

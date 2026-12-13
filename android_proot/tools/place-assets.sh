@@ -19,6 +19,9 @@ mkdir -p "$APP/arm64/assets" "$APP/x64/assets" "$APP/main/assets-common" \
   cp "$BUILD/rootfs/rootfs-amd64.tar.gz" "$APP/x64/assets/rootfs.bin"
 [ -f "$BUILD/rootfs/bililearn-src.tar.gz" ] && \
   cp "$BUILD/rootfs/bililearn-src.tar.gz" "$APP/main/assets-common/bililearn-src.bin"
+# 源码摘要，构建时读进 BuildConfig.SRC_VERSION
+[ -f "$BUILD/rootfs/bililearn-src.tar.gz.sha256" ] && \
+  cp "$BUILD/rootfs/bililearn-src.tar.gz.sha256" "$APP/main/assets-common/bililearn-src.sha256"
 
 cp "$BUILD"/proot/out_aarch64/*.so "$APP/main/jniLibs/arm64-v8a/" 2>/dev/null || true
 cp "$BUILD"/proot/out_x86_64/*.so  "$APP/main/jniLibs/x86_64/"  2>/dev/null || true
